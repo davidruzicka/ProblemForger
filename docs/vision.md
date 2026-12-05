@@ -33,6 +33,42 @@ This is conditional direction, not a current capability or approved product pivo
 4. Can calibrated node-level success estimates support cheaper model routing without materially reducing task success?
 5. Are effects portable across more than one agent harness?
 
+## Possible follow-up experiments
+
+Each candidate would need its own frozen study design and manifest, separate
+from the [P6-AC pilot](evaluation.md#p6-practical-pilot).
+
+- **Compare with an adaptive harness workflow.** Use a harness-native workflow
+  that can revise its plan when dependencies or check results change. Run that
+  workflow with and without ProblemForger, using the same acceptance tests,
+  worker, tools, and budget for software tasks. Measure verified success,
+  recurring failures, and cost to see whether external graph state and
+  governance add value.
+- **Test deterministic operations on bounded tasks.** Where inputs and checks
+  are well defined, compare worker-written scripts, scripts using shared
+  primitives, and a worker selecting and parameterizing a deterministic
+  operation. Use the same independent evaluator to compare verified success,
+  retries, and cost across arms. Follow the existing
+  [verification rules](verification.md#spec-verification-evidence-trust) for
+  evidence used by the governor. [FWSP](https://arxiv.org/abs/2611.34612v3)
+  motivates this comparison through weight editing.
+- **Use verified experience to prevent recurring failures.** Graph replay
+  reconstructs a past run from its durable journal. A later run could use
+  advisory lessons drawn from that history and check their applicability to
+  its own requirements and artifacts. Start with the
+  [experience retrieval comparison](future.md#experience-guided-graph-execution).
+  If lessons transfer to unseen related tasks, test versioned subgraphs with
+  explicit applicability conditions and checks before admitting them for reuse.
+  [Skill-Pro](https://arxiv.org/abs/2602.01869v3) is a precedent for reusable
+  procedures.
+- **Test where guidance helps.** If retrieval helps, compare guidance given at
+  the start of a run with the same lesson delivered near the earliest graph
+  decision that evidence suggests contributed to a recurring failure. Measure
+  verified success, recurring failures, and regressions at matched budgets.
+  [FrontierSD](https://arxiv.org/abs/2611.40408v2) motivates testing where to
+  intervene. This study would give guidance during execution with fixed model
+  weights.
+
 ## Positioning
 
 ProblemForger is a research prototype and reliability layer, not a replacement for Claude Code, HarnessX, or other agent harnesses.
