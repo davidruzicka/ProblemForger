@@ -152,7 +152,7 @@ operational rules remain in their normative documents:
 | compact model/runtime manifest | [EVALUATION.PRE-P6](evaluation.md#spec-evaluation-pre-p6) | P6 manifest checks |
 | selected runtime/model metadata | [EVALUATION.PRE-P6](evaluation.md#spec-evaluation-pre-p6) | P6 manifest checks |
 | one evaluator outcome per produced patch | [EVALUATION.MEASURED-EVALUATION](evaluation.md#spec-evaluation-measured-evaluation) | measured-run checks |
-| review action pin, permissions, and event-aware diff range | [REVIEW.LOOP](review-loop.md#spec-review-loop) | `tests/review-workflow.test.mjs` |
+| event-aware diff range | [Specification checks](specification-checks.md) | `tests/specification-workflow.test.mjs` |
 | red-to-green document regression evidence | [Specification checks](specification-checks.md) | Python/Node suites in CI |
 
 ## Unresolved decisions

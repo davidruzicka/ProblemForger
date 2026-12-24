@@ -27,7 +27,7 @@ document is the only normative definition for each requirement.
 | `EVALUATION.PRE-P6` | Pre-P6 frozen artifacts | [Evaluation: frozen artifacts](evaluation.md#spec-evaluation-pre-p6) |
 | `EVALUATION.PREFLIGHT` | Task/evaluator preflight | [Evaluation: preflight](evaluation.md#spec-evaluation-preflight) |
 | `EVALUATION.MEASURED-EVALUATION` | Measured candidate patches | [Evaluation: measured runs](evaluation.md#spec-evaluation-measured-evaluation) |
-| `REVIEW.LOOP` | Review automation and human checkpoints | [Review loop](review-loop.md#spec-review-loop) |
+| `REVIEW.LOOP` | Automated review and human checkpoints | [Review loop](review-loop.md#spec-review-loop) |
 
 ## Run checks
 
@@ -39,7 +39,7 @@ python3 -m scripts.generate_protocol_contract --check
 python3 -m scripts.check_architecture
 python3 -m coverage run --branch -m unittest discover -s tests -p 'test_*.py' -v
 python3 -m coverage report --fail-under=90
-node --test tests/review-workflow.test.mjs
+node --test tests/specification-workflow.test.mjs
 tests/test_review_diff.sh
 scripts/review_diff.sh --target main
 git diff --check
@@ -68,9 +68,9 @@ or governor implements the prose.
 
 In CI, the whitespace check uses the actual event range: pull requests compare the base and head SHAs, while pushes compare the event's previous and current SHAs. The checkout fetches complete history so both endpoints are available; a new-branch push falls back to the new commit's parent.
 
-The Node suite extracts and executes the actual inline script in the review-request workflow with a mocked GitHub client. It checks trusted-marker deduplication, spoofed/missing comments, new heads, pagination arguments, and API failure propagation. It also checks the pinned review action, least-privilege permissions, and the event-aware whitespace contract. No comments or reviews are posted. It does not validate GitHub event delivery or prove that the external Codex integration accepts the bot's request.
+The Node suite checks the event-aware whitespace contract in the specification-check workflow.
 
-The package, architecture, and specification-check workflow runs these checks with read-only repository permission and no repository secrets. The separate review-request workflow uses write permissions to post its review request. It uses the `pull_request` event because GitHub blocks `pull_request_target` by default in public repositories. It must never check out or execute repository code.
+The package, architecture, and specification-check workflow runs these checks with read-only repository permission and no repository secrets.
 
 Graph-contract fixtures use the existing finite-schema interpreter to check
 `contracts/graph-v1.json` shapes and valid/invalid vectors, operation/event

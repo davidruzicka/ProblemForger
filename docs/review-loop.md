@@ -6,16 +6,15 @@
 
 Use the configured automated reviewer as an iterative quality gate without allowing it to silently redefine ProblemForger architecture or research methodology. Codex is the currently configured reviewer; any contributor or implementation agent may assess findings and implement fixes.
 
-The repository supports an opt-in `review-loop` label. When the automation is active on `main`, each relevant PR update that produces a new head SHA requests a fresh Codex review, including updates authored by Codex/connector automation. Drafts are skipped. So are pull requests from forks, whose read-only token cannot post the comment; request those reviews manually. The workflow itself only creates an issue comment and does not listen to issue-comment events, so no actor-level exclusion is needed to prevent recursion. Deduplication accepts a per-head marker only from the `github-actions[bot]` identity; untrusted PR comments cannot suppress a review request by copying the marker.
+Codex reviews pull requests through its own automatic review, which is configured in the Codex settings and not in this repository. The settings decide when a review runs. If no review covers the current head, comment `@codex review` on the pull request. The opt-in `review-loop` label marks pull requests that follow the loop below; it does not trigger or suppress a Codex review.
 
-The automation is bounded to one request per head SHA and is non-mutating: it does
-not create commits or change the PR. After the final implementation push, a human
+After the final implementation push, a human
 may record a waiver for that head and remove the `review-loop` label; the waiver is
 an explicit completion decision, not an implicit claim that a review was delivered.
 
 ## Loop
 
-After a push, request a review for that head and classify its findings. Fix and
+After a push, make sure a review covers that head and classify its findings. Fix and
 verify mechanical, consistency, and implementation defects, then push before
 replying and resolving threads. Architecture, ADR, or research-method choices
 require a human decision unless already approved. Repeat for the new head.
