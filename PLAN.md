@@ -61,7 +61,7 @@ P1 was unblocked when PR #22 merged on 2026-09-25.
 
 P1 completed in [PR #39](https://github.com/davidruzicka/ProblemForger/pull/39); [issue #2](https://github.com/davidruzicka/ProblemForger/issues/2) records verification evidence.
 
-- [ ] **P2: Event-sourced ProblemGraph**
+- [x] **P2: Event-sourced ProblemGraph**
   - implementation sequence: [schema #41](https://github.com/davidruzicka/ProblemForger/issues/41), [replay #42](https://github.com/davidruzicka/ProblemForger/issues/42), [service integration #43](https://github.com/davidruzicka/ProblemForger/issues/43);
   - use the [goal-oriented P2 acceptance scenarios](docs/goal-oriented-acceptance.md#p2-recoverable-and-consistent-authoritative-state) to assess replay and service behavior;
   - minimal node/edge schema;
@@ -69,6 +69,8 @@ P1 completed in [PR #39](https://github.com/davidruzicka/ProblemForger/pull/39);
   - graph versions and provenance;
   - entity invalidation/supersession semantics;
   - provider-agnostic replay/projection tests over the EventStore contract.
+
+P2 completed after [PR #47](https://github.com/davidruzicka/ProblemForger/pull/47), [PR #56](https://github.com/davidruzicka/ProblemForger/pull/56), and [PR #58](https://github.com/davidruzicka/ProblemForger/pull/58); [issue #3](https://github.com/davidruzicka/ProblemForger/issues/3) records verification evidence. Remaining scenario tests are tracked in [issue #61](https://github.com/davidruzicka/ProblemForger/issues/61).
 
 - [ ] **P3: Governed mutations and deterministic evidence**
   - define executable policy acceptance from the [goal-oriented P3 scenarios](docs/goal-oriented-acceptance.md#p3-evidence-backed-progress-toward-the-actual-goal), including local passes that fail the root requirement;
