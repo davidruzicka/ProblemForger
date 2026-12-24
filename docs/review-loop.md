@@ -6,7 +6,7 @@
 
 Use the configured automated reviewer as an iterative quality gate without allowing it to silently redefine ProblemForger architecture or research methodology. Codex is the currently configured reviewer; any contributor or implementation agent may assess findings and implement fixes.
 
-The repository supports an opt-in `review-loop` label. When the automation is active on `main`, each relevant PR update that produces a new head SHA requests a fresh Codex review, including updates authored by Codex/connector automation. The workflow itself only creates an issue comment and does not listen to issue-comment events, so no actor-level exclusion is needed to prevent recursion. Deduplication accepts a per-head marker only from the `github-actions[bot]` identity; untrusted PR comments cannot suppress a review request by copying the marker.
+The repository supports an opt-in `review-loop` label. When the automation is active on `main`, each relevant PR update that produces a new head SHA requests a fresh Codex review, including updates authored by Codex/connector automation. Drafts are skipped. So are pull requests from forks, whose read-only token cannot post the comment; request those reviews manually. The workflow itself only creates an issue comment and does not listen to issue-comment events, so no actor-level exclusion is needed to prevent recursion. Deduplication accepts a per-head marker only from the `github-actions[bot]` identity; untrusted PR comments cannot suppress a review request by copying the marker.
 
 The automation is bounded to one request per head SHA and is non-mutating: it does
 not create commits or change the PR. After the final implementation push, a human

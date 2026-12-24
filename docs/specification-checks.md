@@ -70,7 +70,7 @@ In CI, the whitespace check uses the actual event range: pull requests compare t
 
 The Node suite extracts and executes the actual inline script in the review-request workflow with a mocked GitHub client. It checks trusted-marker deduplication, spoofed/missing comments, new heads, pagination arguments, and API failure propagation. It also checks the pinned review action, least-privilege permissions, and the event-aware whitespace contract. No comments or reviews are posted. It does not validate GitHub event delivery or prove that the external Codex integration accepts the bot's request.
 
-The package, architecture, and specification-check workflow runs these checks with read-only repository permission and no repository secrets. The separate review-request workflow uses write permissions to post its review request. Its trusted `pull_request_target` context must never check out or execute PR-head code.
+The package, architecture, and specification-check workflow runs these checks with read-only repository permission and no repository secrets. The separate review-request workflow uses write permissions to post its review request. It uses the `pull_request` event because GitHub blocks `pull_request_target` by default in public repositories. It must never check out or execute repository code.
 
 Graph-contract fixtures use the existing finite-schema interpreter to check
 `contracts/graph-v1.json` shapes and valid/invalid vectors, operation/event

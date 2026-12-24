@@ -102,8 +102,16 @@ test('same PR events serialize without cancellation', () => {
     '  cancel-in-progress: false\n');
 });
 
-test('privileged review workflow never executes PR-head code', () => {
-  assert.match(workflow, /\n  pull_request_target:\n/);
+test('review workflow uses an event GitHub does not block in public repositories', () => {
+  assert.match(workflow, /\non:\n  pull_request:\n/);
+  assert.doesNotMatch(workflow, /pull_request_target/);
+});
+
+test('fork PRs are skipped because their token cannot post the comment', () => {
+  assert.match(workflow, /github\.event\.pull_request\.head\.repo\.full_name == github\.repository &&/);
+});
+
+test('review workflow never checks out or executes repository code', () => {
   assert.doesNotMatch(workflow, /uses: actions\/checkout@|^\s+(?:run|ref):/m);
   assert.doesNotMatch(source, /require\(|import\(|child_process|exec\(|eval\(/);
 });
