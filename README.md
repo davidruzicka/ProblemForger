@@ -75,7 +75,7 @@ python -m pip install -e . -r tests/requirements.txt
 python -m scripts.check_architecture
 python -m coverage run --branch -m unittest discover -s tests -p 'test_*.py' -v
 python -m coverage report --fail-under=90
-node --test tests/review-workflow.test.mjs
+node --test tests/specification-workflow.test.mjs
 git diff --check
 ```
 

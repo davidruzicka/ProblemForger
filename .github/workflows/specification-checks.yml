@@ -34,8 +34,8 @@ jobs:
           "$RUNNER_TEMP/spec-checks-venv/bin/python" -m coverage run --branch -m unittest discover -s tests -p 'test_*.py' -v
           "$RUNNER_TEMP/spec-checks-venv/bin/python" -m coverage report --fail-under=90
           "$RUNNER_TEMP/spec-checks-venv/bin/python" -m scripts.check_architecture
-      - name: Test the review-request script without posting comments
-        run: node --test tests/review-workflow.test.mjs
+      - name: Test the event-aware whitespace contract
+        run: node --test tests/specification-workflow.test.mjs
       - name: Check conflict markers and AGENTS.md claims
         run: |
           scripts/review_diff.sh --check conflict-markers
