@@ -10,7 +10,7 @@ on:
       - ready_for_review
 
 permissions:
-  issues: write
+  pull-requests: write
 
 concurrency:
   group: codex-review-request-${{ github.event.pull_request.number }}

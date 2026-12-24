@@ -127,7 +127,7 @@ test('review workflow pins the GitHub Script action and uses least privilege', (
     workflow,
     /uses: actions\/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7/,
   );
-  assert.match(workflow, /permissions:\n  issues: write\n(?!  pull-requests: write)/);
+  assert.match(workflow, /\npermissions:\n  pull-requests: write\n\n/);
 });
 
 test('specification checks validate the actual event commit range', () => {
