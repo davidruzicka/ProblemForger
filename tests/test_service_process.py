@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import deepcopy
 import json
 import os
 from pathlib import Path
@@ -10,8 +11,12 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import Mock
 
 from problemforger.application.protocol import encode_request
+from problemforger.application.service import ProtocolApplication
+from problemforger.modules.persistence import SqliteEventStore
+from problemforger.modules.telemetry import NullTelemetrySink
 from problemforger.service.client import ServiceClient
 
 
@@ -377,6 +382,21 @@ with SqliteEventStore(sys.argv[1]) as store:
         self.assertEqual(self.client().call(mutation)['result'], committed)
         self.assertEqual(self.client().call(continued)['result'], page['result'])
 
+    def assert_matches_recovery_oracle(self, run_id: str, graph: dict) -> None:
+        expected = RECOVERY_ORACLE[run_id]
+        self.assertEqual(graph["run_id"], run_id)
+        self.assertEqual(graph["graph_schema_version"], 1)
+        self.assertEqual(graph["graph_version"], expected["graph_version"])
+        for collection, identifier in (("nodes", "node_id"), ("edges", "edge_id")):
+            actual = deepcopy(graph[collection])
+            for entity in actual:
+                # Record IDs are generated, so only their presence can be fixed.
+                self.assertTrue(entity["created_by"].pop("record_id"))
+            self.assertEqual(
+                sorted(actual, key=lambda entity: entity[identifier]),
+                sorted(expected[collection], key=lambda entity: entity[identifier]),
+            )
+
     def test_public_recovery_history_and_run_isolation_match_fixed_oracle(self) -> None:
         seed = r'''import sys
 from problemforger.application.service import ProtocolApplication
@@ -495,44 +515,39 @@ with SqliteEventStore(sys.argv[1]) as store:
         client = self.client()
         after_restart = read_public_graph("after-restart")
 
-        def facts(graph: dict) -> dict:
-            value = {
-                "run_id": graph["run_id"],
-                "graph_schema_version": graph["graph_schema_version"],
-                "graph_version": graph["graph_version"],
-                "nodes": {},
-                "edges": {},
-            }
-            for collection, identifier in (("nodes", "node_id"), ("edges", "edge_id")):
-                for entity in graph[collection]:
-                    normalized = json.loads(json.dumps(entity))
-                    record_id = normalized["created_by"].pop("record_id")
-                    self.assertTrue(record_id)
-                    value[collection][normalized[identifier]] = normalized
-            return value
-
-        for run_id, expected in RECOVERY_ORACLE.items():
+        for run_id in RECOVERY_ORACLE:
             self.assertEqual(before_restart[run_id], after_restart[run_id])
-            actual = facts(after_restart[run_id])
-            self.assertEqual(actual["run_id"], run_id)
-            self.assertEqual(actual["graph_schema_version"], 1)
-            self.assertEqual(actual["graph_version"], expected["graph_version"])
-            self.assertEqual(
-                actual["nodes"],
-                {node["node_id"]: node for node in expected["nodes"]},
-            )
-            self.assertEqual(
-                actual["edges"],
-                {edge["edge_id"]: edge for edge in expected["edges"]},
-            )
+            self.assert_matches_recovery_oracle(run_id, after_restart[run_id])
 
-        primary = facts(after_restart["primary-run"])
-        counterexample = facts(after_restart["counterexample-run"])
-        self.assertNotEqual(primary["nodes"], counterexample["nodes"])
-        self.assertEqual(primary["nodes"]["task-a"]["lifecycle"], "superseded")
-        self.assertEqual(counterexample["nodes"]["task-a"]["lifecycle"], "active")
-        self.assertEqual(primary["edges"]["task-b-depends-a"]["lifecycle"], "active")
-        self.assertEqual(counterexample["edges"]["task-b-depends-a"]["lifecycle"], "active")
+        def drop_node(graph: dict) -> None:
+            graph["nodes"].pop()
+
+        def drop_edge(graph: dict) -> None:
+            graph["edges"].pop()
+
+        def invent_node(graph: dict) -> None:
+            graph["nodes"].append({**deepcopy(graph["nodes"][-1]), "node_id": "invented"})
+
+        def duplicate_node(graph: dict) -> None:
+            graph["nodes"].append(deepcopy(graph["nodes"][-1]))
+
+        def leak_other_run(graph: dict) -> None:
+            graph["nodes"] = deepcopy(after_restart["counterexample-run"]["nodes"])
+
+        def reset_version(graph: dict) -> None:
+            graph["graph_version"] = 0
+
+        def reset_lifecycle(graph: dict) -> None:
+            for node in graph["nodes"]:
+                node["lifecycle"] = "active"
+
+        # The recovered graph is the valid control above; each fault must be rejected.
+        for fault in (drop_node, drop_edge, invent_node, duplicate_node, leak_other_run, reset_version, reset_lifecycle):
+            with self.subTest(fault=fault.__name__):
+                faulty = deepcopy(after_restart["primary-run"])
+                fault(faulty)
+                with self.assertRaises(AssertionError):
+                    self.assert_matches_recovery_oracle("primary-run", faulty)
 
         audit = client.call(request(
             "get_audit_timeline",
@@ -540,6 +555,38 @@ with SqliteEventStore(sys.argv[1]) as store:
             "read-primary-audit",
         ))["result"]
         self.assertNotIn(private_claim, json.dumps((committed, lifecycle, before_restart, after_restart, audit)))
+
+        # The service process has no authorization setting, so deny one run on the
+        # same recovered database through the application boundary.
+        self.stop_service()
+        with SqliteEventStore(self.database) as store:
+            observed_store = Mock(wraps=store)
+            application = ProtocolApplication(
+                observed_store,
+                NullTelemetrySink(),
+                authorize_run=lambda _operation, run_id: run_id == "primary-run",
+            )
+            allowed = application.handle(request(
+                "get_graph", {"run_id": "primary-run", "limit": 100}, "authorized-read"))
+            self.assert_matches_recovery_oracle("primary-run", allowed["result"])
+            self.assertTrue(observed_store.mock_calls)
+            observed_store.reset_mock()
+            for operation, params in (
+                ("get_graph", {"limit": 100}),
+                ("get_audit_timeline", {"limit": 100}),
+                ("propose_mutation", {
+                    "proposal_id": "unauthorized-change",
+                    "request_schema_version": 1,
+                    "expected_graph_version": 2,
+                    "operations": operations[:1],
+                    "evidence": [],
+                }),
+            ):
+                with self.subTest(unauthorized=operation):
+                    denied = application.handle(request(
+                        operation, {"run_id": "counterexample-run", **params}, f"denied-{operation}"))
+                    self.assertEqual(denied["error"]["code"], "UNAUTHORIZED")
+                    self.assertEqual(observed_store.mock_calls, [])
 
     def test_malformed_frame_is_distinguished_and_does_not_stop_service(self) -> None:
         self.start_service()
