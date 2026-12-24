@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import deepcopy
 import json
 import os
 from pathlib import Path
@@ -10,8 +11,12 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import Mock
 
 from problemforger.application.protocol import encode_request
+from problemforger.application.service import ProtocolApplication
+from problemforger.modules.persistence import SqliteEventStore
+from problemforger.modules.telemetry import NullTelemetrySink
 from problemforger.service.client import ServiceClient
 
 
@@ -54,6 +59,97 @@ def propose_request() -> dict:
         },
         "propose-request",
     )
+
+
+def expected_node(
+    node_id: str,
+    kind: str,
+    label: str,
+    protected: bool,
+    proposal_id: str,
+    journal_position: int,
+    graph_version: int,
+    lifecycle: str = "active",
+) -> dict:
+    return {
+        "node_id": node_id,
+        "kind": kind,
+        "label": label,
+        "lifecycle": lifecycle,
+        "evidence_refs": [],
+        "created_by": {
+            "proposal_id": proposal_id,
+            "journal_position": journal_position,
+            "graph_version": graph_version,
+        },
+        "protected": protected,
+    }
+
+
+def expected_edge(
+    edge_id: str,
+    kind: str,
+    source_id: str,
+    target_id: str,
+    proposal_id: str,
+    journal_position: int,
+    graph_version: int,
+) -> dict:
+    return {
+        "edge_id": edge_id,
+        "kind": kind,
+        "source_id": source_id,
+        "target_id": target_id,
+        "lifecycle": "active",
+        "evidence_refs": [],
+        "created_by": {
+            "proposal_id": proposal_id,
+            "journal_position": journal_position,
+            "graph_version": graph_version,
+        },
+    }
+
+
+# Fixed before the service is invoked. The second graph reuses every entity ID
+# while giving each entity different observable state.
+RECOVERY_ORACLE = {
+    "primary-run": {
+        "graph_version": 3,
+        "nodes": [
+            expected_node("root", "RootGoal", "Primary objective", True, "setup-primary-root", 3, 1),
+            expected_node("requirement", "Requirement", "Record the source", False, "populate-primary", 6, 2),
+            expected_node("task-a", "Task", "Collect source", False, "populate-primary", 7, 2, "superseded"),
+            expected_node("task-b", "Task", "Validate source", False, "populate-primary", 8, 2),
+            expected_node("artifact", "Artifact", "Validation report", False, "populate-primary", 9, 2),
+        ],
+        "edges": [
+            expected_edge("requirement-origin", "derived_from", "requirement", "root", "populate-primary", 10, 2),
+            expected_edge("task-a-origin", "derived_from", "task-a", "requirement", "populate-primary", 11, 2),
+            expected_edge("task-b-origin", "derived_from", "task-b", "requirement", "populate-primary", 12, 2),
+            expected_edge("task-b-depends-a", "depends_on", "task-b", "task-a", "populate-primary", 13, 2),
+            expected_edge("task-b-produces-report", "produces", "task-b", "artifact", "populate-primary", 14, 2),
+            expected_edge("report-origin", "derived_from", "artifact", "task-b", "populate-primary", 15, 2),
+        ],
+    },
+    "counterexample-run": {
+        "graph_version": 2,
+        "nodes": [
+            expected_node("root", "RootGoal", "Control objective", True, "setup-counterexample-root", 3, 1),
+            expected_node("requirement", "Requirement", "Control requirement", False, "populate-counterexample", 6, 2),
+            expected_node("task-a", "Task", "Control collection", False, "populate-counterexample", 7, 2),
+            expected_node("task-b", "Task", "Control validation", False, "populate-counterexample", 8, 2),
+            expected_node("artifact", "Artifact", "Control report", False, "populate-counterexample", 9, 2),
+        ],
+        "edges": [
+            expected_edge("requirement-origin", "derived_from", "requirement", "root", "populate-counterexample", 10, 2),
+            expected_edge("task-a-origin", "derived_from", "task-a", "requirement", "populate-counterexample", 11, 2),
+            expected_edge("task-b-origin", "derived_from", "task-b", "requirement", "populate-counterexample", 12, 2),
+            expected_edge("task-b-depends-a", "depends_on", "task-b", "task-a", "populate-counterexample", 13, 2),
+            expected_edge("task-b-produces-report", "produces", "task-b", "artifact", "populate-counterexample", 14, 2),
+            expected_edge("report-origin", "derived_from", "artifact", "task-b", "populate-counterexample", 15, 2),
+        ],
+    },
+}
 
 
 class ServiceProcessTests(unittest.TestCase):
@@ -285,6 +381,212 @@ with SqliteEventStore(sys.argv[1]) as store:
         self.start_service()
         self.assertEqual(self.client().call(mutation)['result'], committed)
         self.assertEqual(self.client().call(continued)['result'], page['result'])
+
+    def assert_matches_recovery_oracle(self, run_id: str, graph: dict) -> None:
+        expected = RECOVERY_ORACLE[run_id]
+        self.assertEqual(graph["run_id"], run_id)
+        self.assertEqual(graph["graph_schema_version"], 1)
+        self.assertEqual(graph["graph_version"], expected["graph_version"])
+        for collection, identifier in (("nodes", "node_id"), ("edges", "edge_id")):
+            actual = deepcopy(graph[collection])
+            for entity in actual:
+                # Record IDs are generated, so only their presence can be fixed.
+                self.assertTrue(entity["created_by"].pop("record_id"))
+            self.assertEqual(
+                sorted(actual, key=lambda entity: entity[identifier]),
+                sorted(expected[collection], key=lambda entity: entity[identifier]),
+            )
+
+    def test_public_recovery_history_and_run_isolation_match_fixed_oracle(self) -> None:
+        seed = r'''import sys
+from problemforger.application.service import ProtocolApplication
+from problemforger.modules.persistence import SqliteEventStore
+from problemforger.modules.telemetry import NullTelemetrySink
+from problemforger.ports.event_store import RunMetadata
+with SqliteEventStore(sys.argv[1]) as store:
+    application = ProtocolApplication(store, NullTelemetrySink())
+    for run_id, proposal_id, label in (
+        ("primary-run", "setup-primary-root", "Primary objective"),
+        ("counterexample-run", "setup-counterexample-root", "Control objective"),
+    ):
+        store.create_run(run_id, RunMetadata.from_value({}))
+        application.bootstrap_root(run_id, proposal_id, label)
+'''
+        subprocess.run(
+            [sys.executable, "-c", seed, str(self.database)],
+            cwd=ROOT,
+            env=self.environment,
+            check=True,
+        )
+
+        operations = [
+            {"graph_schema_version": 1, "op": "create_node", "node": {
+                "node_id": "requirement", "kind": "Requirement", "label": "Record the source", "protected": False}},
+            {"graph_schema_version": 1, "op": "create_node", "node": {
+                "node_id": "task-a", "kind": "Task", "label": "Collect source", "protected": False}},
+            {"graph_schema_version": 1, "op": "create_node", "node": {
+                "node_id": "task-b", "kind": "Task", "label": "Validate source", "protected": False}},
+            {"graph_schema_version": 1, "op": "create_node", "node": {
+                "node_id": "artifact", "kind": "Artifact", "label": "Validation report", "protected": False}},
+            {"graph_schema_version": 1, "op": "create_edge", "edge": {
+                "edge_id": "requirement-origin", "kind": "derived_from", "source_id": "requirement", "target_id": "root"}},
+            {"graph_schema_version": 1, "op": "create_edge", "edge": {
+                "edge_id": "task-a-origin", "kind": "derived_from", "source_id": "task-a", "target_id": "requirement"}},
+            {"graph_schema_version": 1, "op": "create_edge", "edge": {
+                "edge_id": "task-b-origin", "kind": "derived_from", "source_id": "task-b", "target_id": "requirement"}},
+            {"graph_schema_version": 1, "op": "create_edge", "edge": {
+                "edge_id": "task-b-depends-a", "kind": "depends_on", "source_id": "task-b", "target_id": "task-a"}},
+            {"graph_schema_version": 1, "op": "create_edge", "edge": {
+                "edge_id": "task-b-produces-report", "kind": "produces", "source_id": "task-b", "target_id": "artifact"}},
+            {"graph_schema_version": 1, "op": "create_edge", "edge": {
+                "edge_id": "report-origin", "kind": "derived_from", "source_id": "artifact", "target_id": "task-b"}},
+        ]
+        counterexample_operations = json.loads(json.dumps(operations))
+        counterexample_labels = {
+            "requirement": "Control requirement",
+            "task-a": "Control collection",
+            "task-b": "Control validation",
+            "artifact": "Control report",
+        }
+        for operation in counterexample_operations[:4]:
+            node = operation["node"]
+            node["label"] = counterexample_labels[node["node_id"]]
+
+        self.start_service()
+        client = self.client()
+        private_claim = "private-proposal-metadata-must-not-be-returned"
+        committed = {}
+        for run_id, proposal_id, graph_operations in (
+            ("primary-run", "populate-primary", operations),
+            ("counterexample-run", "populate-counterexample", counterexample_operations),
+        ):
+            response = client.call(request(
+                "propose_mutation",
+                {
+                    "run_id": run_id,
+                    "proposal_id": proposal_id,
+                    "request_schema_version": 1,
+                    "expected_graph_version": 1,
+                    "operations": graph_operations,
+                    "evidence": [{"source": "private", "claim": private_claim}],
+                },
+                f"populate-{run_id}",
+            ))
+            self.assertEqual(response["result"]["status"], "COMMIT")
+            self.assertEqual(response["result"]["resulting_graph_version"], 2)
+            committed[run_id] = response["result"]
+
+        lifecycle = client.call(request(
+            "propose_mutation",
+            {
+                "run_id": "primary-run",
+                "proposal_id": "supersede-primary-task",
+                "request_schema_version": 1,
+                "expected_graph_version": 2,
+                "operations": [{
+                    "graph_schema_version": 1,
+                    "op": "change_lifecycle",
+                    "entity_kind": "node",
+                    "entity_id": "task-a",
+                    "lifecycle": "superseded",
+                    "reason": "A later collection task replaced it",
+                }],
+                "evidence": [],
+            },
+            "supersede-primary-task",
+        ))
+        self.assertEqual(lifecycle["result"]["status"], "COMMIT")
+        self.assertEqual(lifecycle["result"]["resulting_graph_version"], 3)
+
+        def read_public_graph(request_prefix: str) -> dict:
+            results = {}
+            for run_id in RECOVERY_ORACLE:
+                results[run_id] = client.call(request(
+                    "get_graph",
+                    {"run_id": run_id, "limit": 100},
+                    f"{request_prefix}-{run_id}",
+                ))["result"]
+                self.assertFalse(results[run_id]["has_more"])
+            return results
+
+        before_restart = read_public_graph("before-restart")
+        self.stop_service()
+        self.start_service()
+        client = self.client()
+        after_restart = read_public_graph("after-restart")
+
+        for run_id in RECOVERY_ORACLE:
+            self.assertEqual(before_restart[run_id], after_restart[run_id])
+            self.assert_matches_recovery_oracle(run_id, after_restart[run_id])
+
+        def drop_node(graph: dict) -> None:
+            graph["nodes"].pop()
+
+        def drop_edge(graph: dict) -> None:
+            graph["edges"].pop()
+
+        def invent_node(graph: dict) -> None:
+            graph["nodes"].append({**deepcopy(graph["nodes"][-1]), "node_id": "invented"})
+
+        def duplicate_node(graph: dict) -> None:
+            graph["nodes"].append(deepcopy(graph["nodes"][-1]))
+
+        def leak_other_run(graph: dict) -> None:
+            graph["nodes"] = deepcopy(after_restart["counterexample-run"]["nodes"])
+
+        def reset_version(graph: dict) -> None:
+            graph["graph_version"] = 0
+
+        def reset_lifecycle(graph: dict) -> None:
+            for node in graph["nodes"]:
+                node["lifecycle"] = "active"
+
+        # The recovered graph is the valid control above; each fault must be rejected.
+        for fault in (drop_node, drop_edge, invent_node, duplicate_node, leak_other_run, reset_version, reset_lifecycle):
+            with self.subTest(fault=fault.__name__):
+                faulty = deepcopy(after_restart["primary-run"])
+                fault(faulty)
+                with self.assertRaises(AssertionError):
+                    self.assert_matches_recovery_oracle("primary-run", faulty)
+
+        audit = client.call(request(
+            "get_audit_timeline",
+            {"run_id": "primary-run", "limit": 100},
+            "read-primary-audit",
+        ))["result"]
+        self.assertNotIn(private_claim, json.dumps((committed, lifecycle, before_restart, after_restart, audit)))
+
+        # The service process has no authorization setting, so deny one run on the
+        # same recovered database through the application boundary.
+        self.stop_service()
+        with SqliteEventStore(self.database) as store:
+            observed_store = Mock(wraps=store)
+            application = ProtocolApplication(
+                observed_store,
+                NullTelemetrySink(),
+                authorize_run=lambda _operation, run_id: run_id == "primary-run",
+            )
+            allowed = application.handle(request(
+                "get_graph", {"run_id": "primary-run", "limit": 100}, "authorized-read"))
+            self.assert_matches_recovery_oracle("primary-run", allowed["result"])
+            self.assertTrue(observed_store.mock_calls)
+            observed_store.reset_mock()
+            for operation, params in (
+                ("get_graph", {"limit": 100}),
+                ("get_audit_timeline", {"limit": 100}),
+                ("propose_mutation", {
+                    "proposal_id": "unauthorized-change",
+                    "request_schema_version": 1,
+                    "expected_graph_version": 2,
+                    "operations": operations[:1],
+                    "evidence": [],
+                }),
+            ):
+                with self.subTest(unauthorized=operation):
+                    denied = application.handle(request(
+                        operation, {"run_id": "counterexample-run", **params}, f"denied-{operation}"))
+                    self.assertEqual(denied["error"]["code"], "UNAUTHORIZED")
+                    self.assertEqual(observed_store.mock_calls, [])
 
     def test_malformed_frame_is_distinguished_and_does_not_stop_service(self) -> None:
         self.start_service()
