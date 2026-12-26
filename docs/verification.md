@@ -121,6 +121,10 @@ Configuration C may reject or escalate a mutation when:
 - required deterministic evidence is missing or contradicts the proposal;
 - a protected anchor would be changed without an explicitly authorized meta-operation.
 
+When required evidence is missing but nothing contradicts the claim, C may
+instead return `RETRY`, up to a limit fixed in the policy. The
+[governance policy draft](governance-policy.md) proposes the exact rules.
+
 A stale graph version is a protocol `CONFLICT` before policy decision, not a C
 `REJECT` or `ESCALATE` classification.
 
