@@ -75,8 +75,8 @@ A proposal is accepted or refused as a whole. The first matching row determines 
 | 5 | A cited evidence ID is not registered | `REJECT` | `evidence_unregistered` | **Guess** |
 | 6 | The evidence ID exists but the digest differs | `REJECT` | `evidence_digest_mismatch` | **Guess** |
 | 7 | The cited result checked other bytes, or the Artifact is already bound to a different digest | `REJECT` | `evidence_subject_mismatch` | **Guess** |
-| 8 | A required check failed on these bytes and never passed | `REJECT` | `evidence_contradicts_claim` | **Guess** |
-| 9 | The same check both passed and failed on these bytes | `ESCALATE` | `evidence_conflicting` | Decided (6) |
+| 8 | The same required check both passed and failed on these bytes | `ESCALATE` | `evidence_conflicting` | Decided (6); taking precedence over row 9 is a **Guess** |
+| 9 | A required check failed on these bytes and never passed | `REJECT` | `evidence_contradicts_claim` | **Guess** |
 | 10 | No defined check could settle the claim | `ESCALATE` | `no_applicable_check` | Decided (4) for the root goal; **Guess** elsewhere |
 | 11 | Row 12 or 13 applies after three retries for the same goal or task | `ESCALATE` | `retry_limit_reached` | Decided (5) |
 | 12 | The claim does not name its bytes | `RETRY` | `missing_subject_binding` | **Guess** |
@@ -112,6 +112,7 @@ Artifact 1 is faulty and contains only record A. Artifact 2 is correct. Each exa
 | 12 | Example 7 is interrupted, and a required external file differs after restart | The frozen digest does not match | `ABANDONED`, `evidence_unavailable` |
 | 13 | Create a task and make the claim from example 3 in one proposal | Coverage has not run | `RETRY`; the task is not created |
 | 14 | Example 3 for a fourth consecutive time | Three retries are recorded for the root goal | `ESCALATE`, `retry_limit_reached` |
+| 15 | Artifact 1 implements the root goal | Coverage failed; format has both passed and failed on the same bytes | `ESCALATE`, `evidence_conflicting`, with the coverage failure retained in the decision |
 
 If example 7 had committed before the interruption in example 12, resubmitting it would replay the original `COMMIT`.
 
